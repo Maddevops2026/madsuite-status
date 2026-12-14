@@ -1,0 +1,27 @@
+# MADSuite — Configuration Upptime (Page de statut externe hors OVH BHS5)
+
+owner: Maddevops2026
+repo: madsuite-status
+
+sites:
+  - name: MADSuite API (Health)
+    url: https://api.madsuite.ca/api/health
+    expectedStatusCodes:
+      - 200
+    maxResponseTime: 2000
+  - name: MADSuite Application Web
+    url: https://app.madsuite.ca/
+    expectedStatusCodes:
+      - 200
+    maxResponseTime: 3000
+
+status-website:
+  cname: status.madsuite.ca
+  name: MADSuite — État des services
+  introTitle: "État des services MADSuite"
+  introMessage: "Surveillance indépendante hébergée hors OVH BHS5 (conformité Étage 13 / ADR-MAD-008)."
+  navbar:
+    - title: Statut
+      href: /
+    - title: Application
+      href: https://app.madsuite.ca

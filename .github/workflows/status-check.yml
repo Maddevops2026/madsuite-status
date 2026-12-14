@@ -1,0 +1,89 @@
+name: Service Status Check & Override
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      manual_status:
+        description: "Statut explicite (operational | degraded | read_only | outage, laisser vide pour sonde auto)"
+        required: false
+        type: choice
+        options:
+          - ""
+          - operational
+          - degraded
+          - read_only
+          - outage
+      manual_message:
+        description: "Message d'état public optionnel (sans secret ni donnée personnelle)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: status-check
+  cancel-in-progress: true
+
+jobs:
+  update-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout status repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Evaluate status and update docs/status.json
+        env:
+          MANUAL_STATUS: ${{ inputs.manual_status }}
+          MANUAL_MESSAGE: ${{ inputs.manual_message }}
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require("node:fs");
+
+          async function run() {
+            const manualStatus = (process.env.MANUAL_STATUS || "").trim();
+            const manualMessage = (process.env.MANUAL_MESSAGE || "").trim();
+            let nextStatus = manualStatus || "operational";
+            let nextMessage = manualMessage || undefined;
+
+            if (!manualStatus) {
+              try {
+                const res = await fetch("https://api.madsuite.ca/api/health", {
+                  signal: AbortSignal.timeout(8000),
+                });
+                if (!res.ok) {
+                  nextStatus = "degraded";
+                  nextMessage = `API health probe returned HTTP ${res.status}`;
+                }
+              } catch {
+                nextStatus = "outage";
+                nextMessage = "API MADSuite momentanement injoignable depuis la sonde externe.";
+              }
+            }
+
+            const payload = {
+              status: nextStatus,
+              ...(nextMessage ? { message: nextMessage } : {}),
+              statusPageUrl: "https://maddevops2026.github.io/madsuite-status/",
+              updatedAt: new Date().toISOString(),
+            };
+            fs.writeFileSync("docs/status.json", JSON.stringify(payload, null, 2) + "\n", "utf8");
+          }
+
+          run();
+          NODE
+
+      - name: Commit updated status.json if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- docs/status.json; then
+            git add docs/status.json
+            git commit -m "chore(status): update service status"
+            git push
+          fi
